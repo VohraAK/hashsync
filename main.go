@@ -9,12 +9,11 @@ import (
 	"github.com/VohraAK/hashsync/internal/logger"
 	// "github.com/VohraAK/hashsync/internal/merkle"
 	"github.com/VohraAK/hashsync/internal/watcher"
-	
 )
 
 func main() {
 	//
-		logger.Init()
+	logger.Init()
 	//
 	// 	fpath := "./test-dir"
 	//
@@ -44,11 +43,11 @@ func main() {
 			slog.String("error", err.Error()),
 		)
 	}
-	w, err := watcher.New(fpathAbs, time.Millisecond * 2000)
+	w, err := watcher.New(fpathAbs, time.Millisecond*2000)
 	if err != nil {
 		slog.Error("could not create watcher",
 			slog.String("path", fpathAbs),
-				slog.String("error", err.Error()),
+			slog.String("error", err.Error()),
 		)
 		return
 	}

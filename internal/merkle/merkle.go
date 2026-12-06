@@ -5,17 +5,17 @@
 package merkle
 
 import (
-	"os"
-	"time"
-	"log/slog"
-	"fmt"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
-	"slices"
+	"time"
 
 	"github.com/VohraAK/hashsync/internal/chunker"
 )
@@ -41,54 +41,54 @@ func (t NodeType) String() string {
 
 // Node struct for merkle tree
 type Node struct {
-	path 		string
-	name 		string
-	nodeType 	NodeType
-	size 		int64
-	hash		string
-	chunks		[]chunker.Chunk 	// only for FILE nodes; stores ordered list of chunks
-	children 	[]*Node				// only for FOLDER nodes; stores all children nodes as rer in SORTED ORDER
+	path     string
+	name     string
+	nodeType NodeType
+	size     int64
+	hash     string
+	chunks   []chunker.Chunk // only for FILE nodes; stores ordered list of chunks
+	children []*Node         // only for FOLDER nodes; stores all children nodes as rer in SORTED ORDER
 }
 
 // Tree wrapper for the root node
 type Tree struct {
-	root		*Node
+	root *Node
 	// could add a path-to-node mapping in the future for faster lookups
 }
 
 /*
-	getHashable returns a hash input string for node contents branched on node type
+getHashable returns a hash input string for node contents branched on node type
 */
 func (n *Node) getHashable() (string, error) {
 	if n == nil {
 		return "", fmt.Errorf("getHashable: node is nil")
 	}
 
-	var sb strings.Builder;
+	var sb strings.Builder
 
 	switch n.nodeType {
-		case FILE:
-			// (hash1 +...+ hashn + size)
-			for _, c := range n.chunks {
-				sb.WriteString(c.Hash)
-			}
-			sb.WriteString(strconv.Itoa(int(n.size)))
+	case FILE:
+		// (hash1 +...+ hashn + size)
+		for _, c := range n.chunks {
+			sb.WriteString(c.Hash)
+		}
+		sb.WriteString(strconv.Itoa(int(n.size)))
 
-		case FOLDER:
-			// sorted (childname + childtype + childhash) for each child
-			for _, child := range n.children {
-				sb.WriteString(child.name)
-				sb.WriteString("\x00")	// null seperator after name to reduce (very low) hash duplication risk 
-				sb.WriteString(strconv.Itoa(int(child.nodeType)))
-				sb.WriteString(child.hash)
-			}
+	case FOLDER:
+		// sorted (childname + childtype + childhash) for each child
+		for _, child := range n.children {
+			sb.WriteString(child.name)
+			sb.WriteString("\x00") // null seperator after name to reduce (very low) hash duplication risk
+			sb.WriteString(strconv.Itoa(int(child.nodeType)))
+			sb.WriteString(child.hash)
+		}
 	}
 
 	return sb.String(), nil
 }
 
 /*
-	hashNode computes the hash of a Node and stores it in Node.hash
+hashNode computes the hash of a Node and stores it in Node.hash
 */
 func (n *Node) hashNode() error {
 	hashable, err := n.getHashable()
@@ -103,14 +103,16 @@ func (n *Node) hashNode() error {
 }
 
 /*
-	refreshNode wraps around hashNode, handling all types of nodes
+refreshNode wraps around hashNode, handling all types of nodes
 */
-func (n* Node) refreshNode() error {
-	switch n.nodeType {		
-		case FOLDER:
-			// recompute sizes first, reset to zero first
-			n.size = 0
-			for _, c := range n.children { n.size += c.size }
+func (n *Node) refreshNode() error {
+	switch n.nodeType {
+	case FOLDER:
+		// recompute sizes first, reset to zero first
+		n.size = 0
+		for _, c := range n.children {
+			n.size += c.size
+		}
 	}
 
 	err := n.hashNode()
@@ -135,16 +137,15 @@ func chunkPath(fPath string) ([]chunker.Chunk, error) {
 	if e != nil {
 		return nil, fmt.Errorf("could not chunk file %s | error: %w", fPath, e)
 	}
-	
+
 	return chunks, nil
 }
 
-
-/* 
-	initialise a new Merkle Tree over the directory
+/*
+initialise a new Merkle Tree over the directory
 */
 func BuildTree(rootPath string) (*Tree, error) {
-	
+
 	// dirPath is the path to the root dir being watched
 	// check if path is correct
 	rootInfo, err := os.Stat(rootPath)
@@ -172,7 +173,7 @@ func BuildTree(rootPath string) (*Tree, error) {
 
 	duration := time.Since(timeStart)
 
-	slog.Info("tree built", 
+	slog.Info("tree built",
 		slog.String("duration", duration.String()),
 	)
 
@@ -193,7 +194,7 @@ func buildNode(nodePath string, nodeInfo os.FileInfo) (*Node, error) {
 
 	if nodeInfo.IsDir() {
 		n.nodeType = FOLDER
-		
+
 		// make nodes of all the children
 		// read the dir with os.ReadDir to get a list of entires
 		entries, e := os.ReadDir(nodePath)
@@ -203,18 +204,18 @@ func buildNode(nodePath string, nodeInfo os.FileInfo) (*Node, error) {
 		}
 
 		for _, entry := range entries {
-			info, e := entry.Info()	// get the file info
+			info, e := entry.Info() // get the file info
 
 			if e != nil {
 				return nil, fmt.Errorf("error for info %s | %w", entry.Name(), e)
 			}
-			
+
 			// make the child node and add to children list
 			child, e := buildNode(filepath.Join(nodePath, entry.Name()), info)
 
 			if e != nil {
-                return nil, e
-            }
+				return nil, e
+			}
 
 			n.children = append(n.children, child)
 
@@ -248,7 +249,6 @@ func buildNode(nodePath string, nodeInfo os.FileInfo) (*Node, error) {
 
 	return n, nil
 }
-
 
 // tree primitive operations
 // 1. insert a new node in the tree
@@ -287,7 +287,7 @@ func (t *Tree) walk(path string) (chain []*Node, index int, found bool, err erro
 		}
 
 		idx, ok := current.search(comp)
-		last := i == len(comps) - 1
+		last := i == len(comps)-1
 
 		switch {
 		case ok && last:
@@ -321,7 +321,7 @@ func rehash(chain []*Node) error {
 		if err != nil {
 			return fmt.Errorf("rehash: error in chain! | %w", err)
 		}
-	} 
+	}
 
 	return nil
 }
@@ -354,7 +354,7 @@ func (t *Tree) Insert(nodePath string) (*Node, error) {
 	info, err := os.Stat(nodePath)
 
 	if err != nil {
-		return nil, fmt.Errorf("Insert [%s]: path error! %w", nodePath ,err)
+		return nil, fmt.Errorf("Insert [%s]: path error! %w", nodePath, err)
 	}
 
 	// check if node exists in tree -> walk and get list of ancestors
@@ -410,7 +410,7 @@ func (t *Tree) Update(nodePath string) (*Node, error) {
 	nodeInfo, err := os.Stat(nodePath)
 
 	if err != nil {
-		return nil, fmt.Errorf("Update [%s]: path error! %w", nodePath ,err)
+		return nil, fmt.Errorf("Update [%s]: path error! %w", nodePath, err)
 	}
 
 	if nodeInfo.IsDir() {
@@ -423,7 +423,7 @@ func (t *Tree) Update(nodePath string) (*Node, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Update [%s]: could not update! | %w", nodePath, err)
 	}
-	
+
 	// deny updates on root
 	if len(chain) == 1 {
 		return nil, fmt.Errorf("Update [%s]: cannot update root!", nodePath)
@@ -432,7 +432,6 @@ func (t *Tree) Update(nodePath string) (*Node, error) {
 	if !found {
 		return nil, fmt.Errorf("Update [%s]: could not find node!", nodePath)
 	}
-
 
 	nodeForUpdate := chain[len(chain)-1]
 
@@ -476,12 +475,11 @@ func (t *Tree) Delete(nodePath string) (bool, error) {
 	if !found {
 		return false, fmt.Errorf("Delete [%s]: could not find node to delete!", nodePath)
 	}
-	
+
 	// deny root delete
 	if len(chain) == 1 {
 		return false, fmt.Errorf("Delete [%s]: cannot delete root!", nodePath)
 	}
-
 
 	// remove the node from parent's children
 	parentNode := chain[len(chain)-2]
@@ -496,40 +494,37 @@ func (t *Tree) Delete(nodePath string) (bool, error) {
 	return true, nil
 }
 
-
-
-
 // dbg funcs
 // Dump prints the tree rooted at n in a `tree`-style layout
 func (t *Tree) Dump() {
-    t.root.dump("", true, true)
+	t.root.dump("", true, true)
 }
 
 func (n *Node) dump(prefix string, isLast, isRoot bool) {
-    if n == nil {
-        return
-    }
+	if n == nil {
+		return
+	}
 
-    connector := ""
-    childPrefix := prefix
-    if !isRoot {
-        if isLast {
-            connector, childPrefix = "└── ", prefix+"    "
-        } else {
-            connector, childPrefix = "├── ", prefix+"│   "
-        }
-    }
+	connector := ""
+	childPrefix := prefix
+	if !isRoot {
+		if isLast {
+			connector, childPrefix = "└── ", prefix+"    "
+		} else {
+			connector, childPrefix = "├── ", prefix+"│   "
+		}
+	}
 
-    switch n.nodeType {
-    case FOLDER:
-        fmt.Printf("%s%s%s/  (%d B, %d children)  %.8s [%s]\n",
-            prefix, connector, n.name, n.size, len(n.children), n.hash, n.path)
-    case FILE:
-        fmt.Printf("%s%s%s  (%d B, %d chunks)  %.8s [%s]\n",
-            prefix, connector, n.name, n.size, len(n.chunks), n.hash, n.path)
-    }
+	switch n.nodeType {
+	case FOLDER:
+		fmt.Printf("%s%s%s/  (%d B, %d children)  %.8s [%s]\n",
+			prefix, connector, n.name, n.size, len(n.children), n.hash, n.path)
+	case FILE:
+		fmt.Printf("%s%s%s  (%d B, %d chunks)  %.8s [%s]\n",
+			prefix, connector, n.name, n.size, len(n.chunks), n.hash, n.path)
+	}
 
-    for i, c := range n.children {
-        c.dump(childPrefix, i == len(n.children)-1, false)
-    }
+	for i, c := range n.children {
+		c.dump(childPrefix, i == len(n.children)-1, false)
+	}
 }

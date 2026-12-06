@@ -13,17 +13,17 @@ import (
 )
 
 // a chunk is a sequence of bytes with a size and associated hash
-type Chunk struct {		
-	Offset 	int
-	Hash 	string
-	Size 	int
+type Chunk struct {
+	Offset int
+	Hash   string
+	Size   int
 }
 
 // config for fastcdc-go chunking algorithm
 var FastCDCOpts = fastcdc.Options{
-    MinSize:     16 << 10,  // 16 KiB
-    AverageSize: 64 << 10,  // 64 KiB
-    MaxSize:     256 << 10, // 256 KiB
+	MinSize:     16 << 10,  // 16 KiB
+	AverageSize: 64 << 10,  // 64 KiB
+	MaxSize:     256 << 10, // 256 KiB
 }
 
 func ChunkFile(file io.Reader) ([]Chunk, error) {
@@ -34,7 +34,7 @@ func ChunkFile(file io.Reader) ([]Chunk, error) {
 	}
 
 	chunks := []Chunk{}
-	
+
 	for {
 		chunk, err := chunker.Next()
 		if err == io.EOF {
@@ -46,11 +46,11 @@ func ChunkFile(file io.Reader) ([]Chunk, error) {
 		}
 
 		sum := sha256.Sum256(chunk.Data)
-		
+
 		chunks = append(chunks, Chunk{
 			Offset: chunk.Offset,
-			Hash: hex.EncodeToString(sum[:]),
-			Size: chunk.Length,
+			Hash:   hex.EncodeToString(sum[:]),
+			Size:   chunk.Length,
 		})
 	}
 
