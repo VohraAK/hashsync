@@ -15,7 +15,7 @@ func Init() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slogOpts))
 
 	// change slog level here!
-	programLevel.Set(slog.LevelInfo)
+	programLevel.Set(slog.LevelDebug)
 
 	slog.SetDefault(logger)
 }

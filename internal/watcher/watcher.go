@@ -20,10 +20,8 @@ type Watcher struct {
 	done   chan struct{}
 }
 
-// New creates a Watcher over rootPath. It watches rootPath and every
-// directory below it.
 func New(rootPath string, delay time.Duration) (*Watcher, error) {
-	fsw, err := fsnotify.NewWatcher()
+	fsw, err := fsnotify.NewWatcher()	
 	if err != nil {
 		return nil, fmt.Errorf("could not create fsnotify watcher: %w", err)
 	}
@@ -32,23 +30,29 @@ func New(rootPath string, delay time.Duration) (*Watcher, error) {
 	err = filepath.WalkDir(rootPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if path == rootPath {
-				return err
+				return err	// root erroe, abandon the walk altogether
 			}
+			
 			slog.Debug("skipping unreadable path",
 				slog.String("path", path),
 				slog.String("error", err.Error()))
+
 			return nil
 		}
+
 		if !d.IsDir() {
-			return nil
+			return nil	// skip files
 		}
+		
 		if err := fsw.Add(path); err != nil {
 			slog.Warn("could not watch directory",
 				slog.String("path", path),
 				slog.String("error", err.Error()))
 		}
+		
 		return nil
 	})
+	
 	if err != nil {
 		fsw.Close()
 		return nil, fmt.Errorf("could not walk %s: %w", rootPath, err)
@@ -61,34 +65,87 @@ func New(rootPath string, delay time.Duration) (*Watcher, error) {
 		delay:  delay,
 		done:   make(chan struct{}),
 	}
+	
 	go w.run()
+	
 	return w, nil
 }
 
-// run selects over Events, Errors and done, logging each event for now.
+// timerCallback runs after debounce timer expires
+// deletes timer, sends path
+// callback runs in its own goroutine
+func (w *Watcher) timerCallback(path string) {
+	w.mu.Lock()
+	delete(w.timers, path)
+	w.mu.Unlock()
+
+	select {
+		case <-w.done: 
+			return
+
+		case w.out<-path:
+			slog.Debug("debounce",
+				slog.String("path", path))
+	}
+}
+
+// run selects over Events, Errors and done
 func (w *Watcher) run() {
 	for {
 		select {
-		case event, ok := <-w.fsw.Events:
-			if !ok {
+			case event, ok := <-w.fsw.Events:
+				if !ok {
+					return
+				}
+	
+				// new event
+				slog.Debug("fs event",
+					slog.String("path", event.Name),
+					slog.String("op", event.Op.String()))
+
+				// update assoc. timer for path
+				w.mu.Lock()
+
+				// make one if doesnt exist
+				timer, ok := w.timers[event.Name]
+				
+				if !ok {
+					timer = time.AfterFunc(w.delay, func() {
+						w.timerCallback(event.Name)
+					})
+					w.timers[event.Name] = timer
+				} else {
+					timer.Reset(w.delay)
+				}
+
+				w.mu.Unlock()
+				
+			case err, ok := <-w.fsw.Errors:
+				if !ok {
+					return
+				}
+				slog.Error("fs watcher error", slog.String("error", err.Error()))
+				
+			case <-w.done:
 				return
-			}
-			slog.Debug("fs event",
-				slog.String("path", event.Name),
-				slog.String("op", event.Op.String()))
-		case err, ok := <-w.fsw.Errors:
-			if !ok {
-				return
-			}
-			slog.Error("fs watcher error", slog.String("error", err.Error()))
-		case <-w.done:
-			return
 		}
 	}
 }
 
-// Close stops the event loop and releases the fsnotify watcher.
+func (w *Watcher) Events() <-chan string {
+	return w.out
+}
+
 func (w *Watcher) Close() error {
 	close(w.done)
+
+	// stop all timers, clear map
+	w.mu.Lock()
+	for _, timer := range w.timers {
+		timer.Stop()
+	}
+	clear(w.timers)
+	w.mu.Unlock()
+	
 	return w.fsw.Close()
 }
