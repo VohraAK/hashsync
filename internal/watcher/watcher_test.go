@@ -332,3 +332,119 @@ func TestNewMissingRoot(t *testing.T) {
 		t.Errorf("err = %v, want it to wrap fs.ErrNotExist", err)
 	}
 }
+
+// startWatcher builds a watcher on dir, wires a drain, and registers cleanup.
+func startWatcher(t *testing.T, dir string) <-chan string {
+	t.Helper()
+	w, err := New(dir, testDelay)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := w.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	got, stop := startDrain(w)
+	t.Cleanup(stop)
+	return got
+}
+
+// waitForPath reads emissions until want arrives. Other paths are ignored:
+// a new folder also emits its parent and chmod noise.
+func waitForPath(t *testing.T, got <-chan string, want string) {
+	t.Helper()
+	timeout := time.After(eventTimeout)
+	for {
+		select {
+		case p := <-got:
+			if p == want {
+				return
+			}
+		case <-timeout:
+			t.Fatalf("no event for %q within %v", want, eventTimeout)
+		}
+	}
+}
+
+// Test D: a file created in an already-watched folder is emitted (baseline).
+func TestFileInWatchedFolder(t *testing.T) {
+	dir := t.TempDir()
+	got := startWatcher(t, dir)
+
+	f := filepath.Join(dir, "new.txt")
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatalf("create file: %v", err)
+	}
+	waitForPath(t, got, f)
+}
+
+// Test E: a folder created after New gets a watch, so a file inside it is emitted.
+func TestNewFolderIsWatched(t *testing.T) {
+	dir := t.TempDir()
+	got := startWatcher(t, dir)
+
+	sub := filepath.Join(dir, "a")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	// the folder's own event proves the loop has handled the Create,
+	// so the watch on it is in place
+	waitForPath(t, got, sub)
+
+	f := filepath.Join(sub, "f.txt")
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatalf("create file: %v", err)
+	}
+	waitForPath(t, got, f)
+}
+
+// Test F: a whole folder tree appearing at once (moved in) gets watches on
+// every subfolder, not just the top folder.
+func TestMovedInTreeSubfoldersAreWatched(t *testing.T) {
+	dir := t.TempDir()
+	staging := t.TempDir() // same filesystem, so Rename works
+
+	deep := filepath.Join(staging, "moved", "b", "c")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	got := startWatcher(t, dir)
+
+	dst := filepath.Join(dir, "moved")
+	if err := os.Rename(filepath.Join(staging, "moved"), dst); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	waitForPath(t, got, dst)
+
+	f := filepath.Join(dst, "b", "c", "f.txt")
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatalf("create file: %v", err)
+	}
+	waitForPath(t, got, f)
+}
+
+// Test G: paths that vanish before the loop can stat them must not kill the
+// loop or panic. A panic in the loop goroutine crashes the test binary.
+func TestCreateThenRemoveDoesNotKillLoop(t *testing.T) {
+	dir := t.TempDir()
+	got := startWatcher(t, dir)
+
+	for i := range 200 {
+		f := filepath.Join(dir, fmt.Sprintf("tmp%03d", i))
+		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		if err := os.Remove(f); err != nil {
+			t.Fatalf("remove: %v", err)
+		}
+	}
+
+	// loop must still be alive: a fresh file after the churn is emitted
+	sentinel := filepath.Join(dir, "sentinel.txt")
+	if err := os.WriteFile(sentinel, []byte("x"), 0o644); err != nil {
+		t.Fatalf("create sentinel: %v", err)
+	}
+	waitForPath(t, got, sentinel)
+}

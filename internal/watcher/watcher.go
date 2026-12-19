@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -20,14 +21,8 @@ type Watcher struct {
 	done   chan struct{}
 }
 
-func New(rootPath string, delay time.Duration) (*Watcher, error) {
-	fsw, err := fsnotify.NewWatcher()
-	if err != nil {
-		return nil, fmt.Errorf("could not create fsnotify watcher: %w", err)
-	}
-
-	// walk root and add every directory
-	err = filepath.WalkDir(rootPath, func(path string, d fs.DirEntry, err error) error {
+func (w *Watcher) addTree(rootPath string) error {
+	return filepath.WalkDir(rootPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if path == rootPath {
 				return err // root erroe, abandon the walk altogether
@@ -44,7 +39,7 @@ func New(rootPath string, delay time.Duration) (*Watcher, error) {
 			return nil // skip files
 		}
 
-		if err := fsw.Add(path); err != nil {
+		if err := w.fsw.Add(path); err != nil {
 			slog.Warn("could not watch directory",
 				slog.String("path", path),
 				slog.String("error", err.Error()))
@@ -52,10 +47,12 @@ func New(rootPath string, delay time.Duration) (*Watcher, error) {
 
 		return nil
 	})
+}
 
+func New(rootPath string, delay time.Duration) (*Watcher, error) {
+	fsw, err := fsnotify.NewWatcher()
 	if err != nil {
-		fsw.Close()
-		return nil, fmt.Errorf("could not walk %s: %w", rootPath, err)
+		return nil, fmt.Errorf("could not create fsnotify watcher: %w", err)
 	}
 
 	w := &Watcher{
@@ -64,6 +61,12 @@ func New(rootPath string, delay time.Duration) (*Watcher, error) {
 		timers: make(map[string]*time.Timer),
 		delay:  delay,
 		done:   make(chan struct{}),
+	}
+
+	// walk root and add every directory
+	if err := w.addTree(rootPath); err != nil {
+		fsw.Close()
+		return nil, fmt.Errorf("could not walk %s: %w", rootPath, err)
 	}
 
 	go w.run()
@@ -102,6 +105,19 @@ func (w *Watcher) run() {
 			slog.Debug("fs event",
 				slog.String("path", event.Name),
 				slog.String("op", event.Op.String()))
+
+			// if new event is create folder, add to watcher
+			if event.Op.Has(fsnotify.Create) {
+				info, err := os.Stat(event.Name)
+				if err != nil {
+					slog.Debug("created path gone before stat",
+						slog.String("path", event.Name),
+						slog.String("error", err.Error()))
+				} else if info.IsDir() {
+					// watch new folder and its subfolders
+					w.addTree(event.Name)
+				}
+			}
 
 			// update assoc. timer for path
 			w.mu.Lock()
