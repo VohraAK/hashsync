@@ -88,6 +88,13 @@ func (n *Node) getHashable() (string, error) {
 }
 
 /*
+RootHash returns the root node's hash
+*/
+func (t *Tree) RootHash() string {
+	return t.root.hash
+}
+
+/*
 hashNode computes the hash of a Node and stores it in Node.hash
 */
 func (n *Node) hashNode() error {
@@ -306,8 +313,34 @@ func (t *Tree) walk(path string) (chain []*Node, index int, found bool, err erro
 		}
 	}
 
-	// unreachable: the loop always returns on the last component
+	// unreachable code: the loop always returns on the last component
 	return nil, 0, false, fmt.Errorf("walk %q: no path components", path)
+}
+
+// check if a node exists on the path in the Tree
+// wraps walk()
+// ret (true, nil): a node is at that path. This includes the root.
+// ret (false, nil): no node, but the parent folder exists.
+// ret (false, err): no node, and walk couldn't place it. The causes are a missing parent folder, a path through a file, a path outside the root, a relative path, or a nil root.
+func (t *Tree) Has(path string) (bool, error) {
+	_, _, found, err := t.walk(path)
+	if err != nil {
+		return false, fmt.Errorf("Has %q | %w", path, err)
+	}
+	return found, nil
+}
+
+// IsDir reports whether the node recorded at path is a folder.
+// It returns an error if there is no node at path.
+func (t *Tree) IsDir(path string) (bool, error) {
+	chain, _, found, err := t.walk(path)
+	if err != nil {
+		return false, fmt.Errorf("IsDir %q | %w", path, err)
+	}
+	if !found {
+		return false, fmt.Errorf("IsDir %q: node not in tree", path)
+	}
+	return chain[len(chain)-1].nodeType == FOLDER, nil
 }
 
 // rehashing function which takes a chain of nodes, and recomputes hashes for all hashes (in reverse order, from leaf-to-root)

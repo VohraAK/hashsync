@@ -21,6 +21,31 @@ type Watcher struct {
 	done   chan struct{}
 }
 
+func New(rootPath string, delay time.Duration) (*Watcher, error) {
+	fsw, err := fsnotify.NewWatcher()
+	if err != nil {
+		return nil, fmt.Errorf("could not create fsnotify watcher: %w", err)
+	}
+
+	w := &Watcher{
+		fsw:    fsw,
+		out:    make(chan string),
+		timers: make(map[string]*time.Timer),
+		delay:  delay,
+		done:   make(chan struct{}),
+	}
+
+	// walk root and add every directory
+	if err := w.addTree(rootPath); err != nil {
+		fsw.Close()
+		return nil, fmt.Errorf("could not walk %s: %w", rootPath, err)
+	}
+
+	go w.run()
+
+	return w, nil
+}
+
 func (w *Watcher) addTree(rootPath string) error {
 	return filepath.WalkDir(rootPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -47,31 +72,6 @@ func (w *Watcher) addTree(rootPath string) error {
 
 		return nil
 	})
-}
-
-func New(rootPath string, delay time.Duration) (*Watcher, error) {
-	fsw, err := fsnotify.NewWatcher()
-	if err != nil {
-		return nil, fmt.Errorf("could not create fsnotify watcher: %w", err)
-	}
-
-	w := &Watcher{
-		fsw:    fsw,
-		out:    make(chan string),
-		timers: make(map[string]*time.Timer),
-		delay:  delay,
-		done:   make(chan struct{}),
-	}
-
-	// walk root and add every directory
-	if err := w.addTree(rootPath); err != nil {
-		fsw.Close()
-		return nil, fmt.Errorf("could not walk %s: %w", rootPath, err)
-	}
-
-	go w.run()
-
-	return w, nil
 }
 
 // timerCallback runs after debounce timer expires
@@ -152,6 +152,11 @@ func (w *Watcher) Events() <-chan string {
 	return w.out
 }
 
+func (w *Watcher) Done() <-chan struct{} {
+	return w.done
+}
+
+// close done, clear timers, close fsw watcher
 func (w *Watcher) Close() error {
 	close(w.done)
 
