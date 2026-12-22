@@ -56,7 +56,7 @@ func main() {
 	// block main goroutine until signal rcvd
 	// main will return, closing watcher
 	sig := <-sigChan
-	slog.Debug("received end signal",
+	slog.Info("received end signal",
 		slog.String("signal", sig.String()),
 	)
 }

@@ -38,7 +38,7 @@ func handle(t *merkle.Tree, path string) {
 						slog.String("error", err.Error()),
 					)
 				} else {
-					slog.Debug("deleted path",
+					slog.Info("deleted",
 						slog.String("path", path),
 					)
 				}
@@ -87,7 +87,7 @@ func handle(t *merkle.Tree, path string) {
 				return
 			}
 
-			slog.Debug("replaced node",
+			slog.Info("replaced",
 				slog.String("path", path),
 			)
 			return
@@ -104,7 +104,7 @@ func handle(t *merkle.Tree, path string) {
 				return
 			}
 
-			slog.Debug("updated tree",
+			slog.Info("updated",
 				slog.String("path", path),
 			)
 
@@ -127,7 +127,12 @@ func handle(t *merkle.Tree, path string) {
 					slog.String("path", path),
 					slog.String("error", insertErr.Error()),
 				)
+				return
 			}
+
+			slog.Info("inserted",
+				slog.String("path", path),
+			)
 		}
 	}
 }
