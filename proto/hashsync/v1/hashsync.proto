@@ -1,0 +1,40 @@
+syntax = "proto3";
+package hashsync.v1;
+option go_package = "github.com/VohraAK/hashsync/proto/hashsync/v1;hashsyncv1";
+
+service Hashsync {
+    /*
+    CommitFile():
+        called on state change, server checks which chunks it has
+        reports any missing chunks
+        if no missing, commits and replies
+    */
+    rpc CommitFile(CommitFileRequest) returns (CommitFileResponse) {};
+
+    /*
+    UploadChunk():
+        client uploads missing chunks to server
+        server verifies chunks and saves
+    */
+    rpc UploadChunk(UploadChunkRequest) returns (UploadChunkResponse) {};
+}
+
+message CommitFileRequest {
+    string path = 1;    // path relative to root
+    int64 size = 2;
+    repeated bytes chunk_hashes = 3;
+}
+
+message CommitFileResponse {
+    bool committed = 1;
+    repeated bytes missing_hashes = 2;
+}
+
+message UploadChunkRequest {
+    bytes hash = 1;
+    bytes data = 2;
+}
+
+message UploadChunkResponse {
+    // empty for now
+}
