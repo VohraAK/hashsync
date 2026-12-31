@@ -452,22 +452,22 @@ func TestHandleRootGone(t *testing.T) {
 // The root is swapped for a file. Delete refuses the root, so the engine logs
 // it and leaves the tree as it was.
 func TestHandleRootReplacedByFile(t *testing.T) {
-        root, tree := setup(t)
-        if err := os.RemoveAll(root); err != nil {
-                t.Fatal(err)
-        }
-        write(t, root, "now a file")
-        before := tree.RootHash()
-        buf := captureLogs(t)
+	root, tree := setup(t)
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "now a file")
+	before := tree.RootHash()
+	buf := captureLogs(t)
 
-        handle(tree, root)
+	handle(tree, root)
 
-        assertUnchanged(t, tree, before)
-        assertHas(t, tree, root, true)
-        assertHas(t, tree, filepath.Join(root, "a.txt"), true)
-        if !logged(buf, "ERROR") || !strings.Contains(buf.String(), "cannot delete root") {
-                t.Fatalf("expected the refused Delete to be logged:\n%s", buf)
-        }
+	assertUnchanged(t, tree, before)
+	assertHas(t, tree, root, true)
+	assertHas(t, tree, filepath.Join(root, "a.txt"), true)
+	if !logged(buf, "ERROR") || !strings.Contains(buf.String(), "cannot delete root") {
+		t.Fatalf("expected the refused Delete to be logged:\n%s", buf)
+	}
 }
 
 // A path outside the root: Has errors, Stat succeeds -> logged, tree untouched.
